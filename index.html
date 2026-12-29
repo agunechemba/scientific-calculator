@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Scientific calculator</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#2f3d4c">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<meta name="claude:search" content="A scientific and graphing calculator with trigonometry, logarithms, memory and history. Advanced tools plot functions, solve equations, do numerical calculus, matrices, statistics, number theory and unit conversion, and list physical constants. Styled like a handheld calculator with a green LCD.">
+<style>
+:root{color-scheme:light;--bg:#dfe3e6;--body:#2f3d4c;--ink:#f4f6f7;--num:#f4f6f7;--numink:#17202a;--fn:#465769;--op:#8fb8d8;--eq:#f2b632;--lcd:#c3d3b4;--lcdink:#17241a;--text:#17202a;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#10161d;--body:#222d39;--num:#d5dce2;--fn:#394857;--text:#e8edf1}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#10161d;--body:#222d39;--num:#d5dce2;--fn:#394857;--text:#e8edf1}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--text);font:16px system-ui,sans-serif;padding:16px 10px}
+main{max-width:440px;margin:auto;background:var(--body);color:var(--ink);padding:14px;border-radius:14px 14px 34px 34px}
+h1{font-size:14px;font-weight:600;margin-bottom:10px}
+#lcd{background:var(--lcd);color:var(--lcdink);border-radius:6px;padding:8px 10px;font-family:ui-monospace,Menlo,Consolas,monospace;text-align:right}
+#status{display:flex;gap:10px;font-size:12px;min-height:16px}
+#expr,#out{overflow-x:auto;white-space:nowrap}
+#expr{font-size:18px;min-height:28px}
+#out{font-size:34px;min-height:44px}
+.grid{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-top:10px}
+button{font:600 15px system-ui,sans-serif;border:0;border-radius:7px;min-height:42px;cursor:pointer;background:var(--fn);color:var(--ink)}
+button:active{transform:translateY(1px);filter:brightness(1.15)}
+button:focus-visible{outline:3px solid var(--eq);outline-offset:1px}
+.n{background:var(--num);color:var(--numink);font-size:19px;min-height:48px}
+.o{background:var(--op);color:var(--numink);font-size:19px}
+.e{background:var(--eq);color:var(--numink);font-size:22px}
+button[aria-pressed="true"]{background:var(--eq);color:var(--numink)}
+details{max-width:440px;margin:14px auto 0}
+summary{cursor:pointer;padding:6px}
+#hist button{display:block;width:100%;text-align:right;background:transparent;color:var(--text);font-weight:400;padding:4px 6px;overflow-wrap:anywhere}
+#tools{max-width:440px;margin:14px auto 0;display:grid;gap:8px}
+#tools label{display:grid;gap:3px;font-size:13px}
+select,input,textarea{width:100%;font:16px ui-monospace,Menlo,Consolas,monospace;padding:8px;border:1px solid var(--fn);border-radius:6px;background:transparent;color:var(--text)}
+select,option{background:var(--body);color:var(--ink)}
+#res{white-space:pre-wrap;overflow-x:auto;font:15px ui-monospace,Menlo,Consolas,monospace}
+canvas{width:100%;border:1px solid var(--fn);border-radius:6px}
+</style>
+</head>
+<body>
+<main>
+<h1>Scientific calculator</h1>
+<div id="lcd"><div id="status"></div><div id="expr"></div><div id="out" aria-live="polite">0</div></div>
+<div class="grid" id="sci"></div>
+<div class="grid" id="pad"></div>
+</main>
+<section id="tools">
+<label>Advanced tools<select id="tool"></select></label>
+<div id="fields" style="display:grid;gap:8px"></div>
+<button id="run">Calculate</button>
+<div id="res" aria-live="polite"></div>
+<canvas id="cv" width="880" height="600" hidden></canvas>
+</section>
+<details><summary>History (tap a result to reuse it)</summary><div id="hist"></div><button id="clr">Clear history</button></details>
+<footer style="max-width:440px;margin:20px auto 0;text-align:center"><a href="https://chat.whatsapp.com/DHz4JB9D1FF1iREzSLNFUL" target="_blank" rel="noopener noreferrer" style="color:var(--text)">Join the developers community on WhatsApp</a></footer>
+<script>
+const $=id=>document.getElementById(id);
+let t=[],ans=0,mem=0,deg=true,inv=false,hyp=false,done=false,hist=[];
+try{hist=JSON.parse(localStorage.getItem('h'))||[]}catch(e){}
+
+const fact=n=>{if(n<0||!Number.isInteger(n))throw'Factorial needs a whole number, 0 or more';if(n>170)throw'Number too large';let r=1;for(let i=2;i<=n;i++)r*=i;return r};
+const comb=(n,r,p)=>{if(!Number.isInteger(n)||!Number.isInteger(r)||r<0||r>n)throw'Use whole numbers with 0 ≤ r ≤ n';if(!p)r=Math.min(r,n-r);let v=1;for(let i=0;i<r;i++){v*=p?n-i:(n-i)/(i+1);if(!isFinite(v))throw'Number too large'}return Math.round(v)};
+const rad=x=>deg?x*Math.PI/180:x, back=x=>deg?x*180/Math.PI:x, zero=x=>Math.abs(x)<1e-14?0:x;
+const F={sin:x=>zero(Math.sin(rad(x))),cos:x=>zero(Math.cos(rad(x))),
+tan:x=>{if(zero(Math.cos(rad(x)))===0)throw'tan is undefined at this angle';return zero(Math.tan(rad(x)))},
+'sin⁻¹':x=>back(Math.asin(x)),'cos⁻¹':x=>back(Math.acos(x)),'tan⁻¹':x=>back(Math.atan(x)),
+sinh:Math.sinh,cosh:Math.cosh,tanh:Math.tanh,'sinh⁻¹':Math.asinh,'cosh⁻¹':Math.acosh,'tanh⁻¹':Math.atanh,
+log:Math.log10,ln:Math.log,'√':Math.sqrt,'∛':Math.cbrt,abs:Math.abs};
+
+function evaluate(tokens){
+  const s=[];
+  for(const k of tokens){
+    const p=s[s.length-1];
+    if(/^[\d.]$/.test(k)){if(p&&p.num!==undefined)p.num+=k;else s.push({num:k})}
+    else if(k==='E'){if(!p||p.num===undefined||p.num.includes('e'))throw'EE must follow a number';p.num+='e'}
+    else if(k==='−'&&p&&p.num&&p.num.endsWith('e'))p.num+='-';
+    else s.push(k);
+  }
+  let i=0;
+  const peek=()=>s[i], isStart=k=>k!==undefined&&(k.num!==undefined||['π','e','x','Ans','('].includes(k)||(typeof k==='string'&&k.endsWith('(')));
+  const expr=()=>{let v=term();while(peek()==='+'||peek()==='−'){const o=s[i++];v=o==='+'?v+term():v-term()}return v};
+  const term=()=>{let v=choose();for(;;){const k=peek();
+    if(k==='×'){i++;v*=choose()}
+    else if(k==='÷'){i++;const d=choose();if(d===0)throw'Cannot divide by zero';v/=d}
+    else if(k==='mod'){i++;v%=choose()}
+    else if(isStart(k))v*=choose();
+    else return v}};
+  const choose=()=>{let v=unary();while(peek()==='C'||peek()==='P'){const o=s[i++];v=comb(v,unary(),o==='P')}return v};
+  const unary=()=>{if(peek()==='−'){i++;return -unary()}if(peek()==='+'){i++;return unary()}return power()};
+  const power=()=>{const v=postfix();
+    if(peek()==='^'){i++;return Math.pow(v,unary())}
+    if(peek()==='ʸ√'){i++;const x=unary();return x<0&&Math.abs(v%2)===1?-Math.pow(-x,1/v):Math.pow(x,1/v)}
+    return v};
+  const postfix=()=>{let v=atom();for(;;){if(peek()==='!'){i++;v=fact(v)}else if(peek()==='%'){i++;v/=100}else return v}};
+  const close=()=>{if(peek()===')')i++;else if(peek()!==undefined)throw'Check the brackets'};
+  const atom=()=>{const k=s[i++];
+    if(k===undefined)throw'The expression is incomplete';
+    if(k.num!==undefined){const n=Number(k.num);if(isNaN(n))throw'Check that number';return n}
+    if(k==='x')return X;if(k==='π')return Math.PI;if(k==='e')return Math.E;if(k==='Ans')return ans;
+    if(k.endsWith('(')){const v=expr();close();const f=k.slice(0,-1);return f?F[f](v):v}
+    throw'Check the expression'};
+  const v=expr();
+  if(i<s.length)throw'Check the brackets';
+  if(Number.isNaN(v))throw'Outside the function’s domain';
+  if(!isFinite(v))throw'Result is too large or undefined';
+  return v;
+}
+const fmt=v=>String(parseFloat(v.toPrecision(12))).replace(/-/g,'−');
+
+function show(out){
+  $('expr').textContent=t.join('');
+  $('expr').scrollLeft=1e6;
+  $('status').textContent=(deg?'DEG':'RAD')+(mem?'   M='+fmt(mem):'')+(inv?'   INV':'')+(hyp?'   HYP':'');
+  if(out!==undefined)$('out').textContent=out;
+}
+function result(){
+  if(!t.length)return null;
+  try{return evaluate(t)}catch(e){show(typeof e==='string'?e:'Check the expression');$('out').style.fontSize='16px';return null}
+}
+function add(k){
+  if(done){t=['+','−','×','÷','^','ʸ√','!','%','mod','C','P'].includes(k)?['Ans']:[];done=false}
+  t.push(k);preview();
+}
+function preview(){
+  $('out').style.fontSize='';
+  let p='';try{if(t.length)p=fmt(evaluate(t))}catch(e){}
+  show(p||(t.length?'':'0'));
+}
+function press(k){
+  if(k==='='){
+    const v=result();if(v===null)return;
+    ans=v;done=true;hist.unshift([t.join(''),v]);hist=hist.slice(0,30);save();
+    $('out').style.fontSize='';show(fmt(v));
+  }else if(k==='AC'){t=[];done=false;preview()}
+  else if(k==='⌫'){t.pop();done=false;preview()}
+  else if(k==='DEG/RAD'){deg=!deg;done?show():preview()}
+  else if(k==='INV'||k==='HYP'){k==='INV'?inv=!inv:hyp=!hyp;labels();show()}
+  else if(k==='MC'){mem=0;show()}
+  else if(k==='MR'){if(mem<0)add('(');String(mem).replace('e+','E').replace('e','E').split('').forEach(c=>add(c==='-'?'−':c));if(mem<0)add(')')}
+  else if(k==='M+'||k==='M−'){const v=result();if(v===null)return;mem+=k==='M+'?v:-v;show()}
+  else add(k);
+}
+function save(){try{localStorage.setItem('h',JSON.stringify(hist))}catch(e){}draw()}
+function draw(){
+  $('hist').textContent='';
+  hist.forEach(([e,v])=>{const b=document.createElement('button');b.textContent=e+' = '+fmt(v);
+    b.onclick=()=>{if(done){t=[];done=false}const a=ans;ans=v;const str=String(v);ans=a;
+      add('(');str.replace('e+','E').replace('e','E').split('').forEach(c=>add(c==='-'?'−':c));add(')')};
+    $('hist').appendChild(b)});
+}
+$('clr').onclick=()=>{hist=[];save()};
+
+const trig=n=>()=>{const f=n+(hyp?'h':'')+(inv?'⁻¹':'');return[f,f+'(']};
+const sci=[['INV'],['HYP'],['DEG/RAD'],['MC'],['MR'],
+trig('sin'),trig('cos'),trig('tan'),['M+'],['M−'],
+()=>inv?['10ˣ',['1','0','^']]:['log','log('],()=>inv?['eˣ',['e','^']]:['ln','ln('],['x²',['^','2']],['xʸ','^'],['1/x',['^','−','1']],
+['√','√('],['∛','∛('],['ʸ√x','ʸ√'],['n!','!'],['|x|','abs('],
+['π','π'],['e','e'],['nCr','C'],['nPr','P'],['mod','mod']];
+const pad=['(',')','%','⌫','AC','7','8','9','÷','EE','4','5','6','×','Ans','1','2','3','−',['±','−'],'0','.',['=','='],'+'];
+function button(box,label,key){
+  const b=document.createElement('button');b.textContent=label;
+  if(label==='⌫')b.setAttribute('aria-label','Delete');
+  if(label==='INV')b.setAttribute('aria-pressed',inv);
+  if(label==='HYP')b.setAttribute('aria-pressed',hyp);
+  if(/^[\d.]$/.test(label))b.className='n';
+  else if('÷×−+'.includes(label))b.className='o';
+  else if(label==='=')b.className='e';
+  b.onclick=()=>[].concat(key).forEach(press);
+  box.appendChild(b);
+}
+function labels(){
+  $('sci').textContent='';
+  sci.forEach(d=>{const[l,k=l]=typeof d==='function'?d():d;button($('sci'),l,k)});
+}
+pad.forEach(d=>{
+  if(d==='EE')button($('pad'),'EE','E');
+  else if(Array.isArray(d)&&d[0]==='±'){button($('pad'),'(−)','−')}
+  else{const[l,k=l]=[].concat(d);button($('pad'),l,k)}
+});
+addEventListener('keydown',e=>{
+  if(e.ctrlKey||e.metaKey||e.altKey||e.target.closest('#tools'))return;
+  if((e.key==='Enter'||e.key===' ')&&e.target.closest('summary,#hist,#clr'))return;
+  const map={'*':'×','/':'÷','-':'−',Enter:'=','=':'=',Backspace:'⌫',Escape:'AC',p:'π',E:'E'};
+  const k=map[e.key]||(/^[\d.+^!%()e]$/.test(e.key)?e.key:null);
+  if(k){e.preventDefault();press(k)}
+});
+let X=0;
+const names={asin:'sin⁻¹(',acos:'cos⁻¹(',atan:'tan⁻¹(',sqrt:'√(',cbrt:'∛(',pi:'π',ans:'Ans','*':'×','/':'÷','-':'−'};
+function compile(src){
+  const k=(src.match(/(\d+\.?\d*|\.\d+)(e[+-]?\d+)?|a?(sin|cos|tan)h?|sqrt|cbrt|abs|log|ln|pi|ans|mod|\S/g)||[]).map(w=>/^\.?\d/.test(w)?{num:w}:names[w]||(/^(a?(sin|cos|tan)h?|abs|log|ln)$/.test(w)?w.replace(/^a(.*)/,'$1⁻¹')+'(':w));
+  const u=[];k.forEach((w,i)=>{if(!(w==='('&&typeof k[i-1]==='string'&&k[i-1].length>1&&k[i-1].endsWith('(')))u.push(w)});
+  return x=>{const d=deg;deg=false;X=x;try{return evaluate(u)}finally{deg=d}};
+}
+const val=s=>compile(s)(0), safe=f=>x=>{try{return f(x)}catch(e){return NaN}};
+const nums=s=>s.split(/[\s,]+/).filter(Boolean).map(val);
+const mat=s=>{const m=s.trim().split(/[\n;]+/).map(nums);if(m.some(r=>r.length!==m[0].length))throw'Every row needs the same number of entries';return m};
+const show2=m=>m.map(r=>r.map(fmt).join('   ')).join('\n');
+function gauss(A){
+  const n=A.length;if(A[0].length!==n)throw'Matrix A must be square';
+  const m=A.map((r,i)=>[...r,...r.map((_,j)=>+(i===j))]);let det=1;const big=Math.max(...A.flat().map(Math.abs));
+  for(let c=0;c<n;c++){let p=c;for(let r=c+1;r<n;r++)if(Math.abs(m[r][c])>Math.abs(m[p][c]))p=r;
+    if(Math.abs(m[p][c])<=1e-12*big)return{det:0};
+    if(p!==c){[m[p],m[c]]=[m[c],m[p]];det=-det}
+    const d=m[c][c];det*=d;m[c]=m[c].map(v=>v/d);
+    for(let r=0;r<n;r++)if(r!==c){const q=m[r][c];m[r]=m[r].map((v,j)=>v-q*m[c][j])}}
+  return{det,inv:m.map(r=>r.slice(n))};
+}
+const mul=(A,B)=>{if(A[0].length!==B.length)throw'Columns of A must match rows of B';return A.map(r=>B[0].map((_,j)=>r.reduce((s,v,k)=>s+v*B[k][j],0)))};
+function plot(fs,a,b){
+  const c=$('cv'),g=c.getContext('2d'),W=c.width,H=c.height;c.hidden=false;g.clearRect(0,0,W,H);
+  const data=fs.map(f=>Array.from({length:W+1},(_,i)=>safe(f)(a+(b-a)*i/W)));
+  const ys=data.flat().filter(isFinite).sort((p,q)=>p-q);if(!ys.length)throw'Nothing to plot in this range';
+  let lo=ys[Math.floor(ys.length*.02)],hi=ys[Math.floor(ys.length*.98)];const pad=(hi-lo)*.1||1;lo-=pad;hi+=pad;
+  const px=x=>(x-a)/(b-a)*W,py=y=>H-(y-lo)/(hi-lo)*H;
+  g.strokeStyle='#888';g.lineWidth=1;g.beginPath();g.moveTo(px(0),0);g.lineTo(px(0),H);g.moveTo(0,py(0));g.lineTo(W,py(0));g.stroke();
+  data.forEach((d,n)=>{g.strokeStyle=['#2f86c9','#e0901a','#3a9d5d'][n%3];g.lineWidth=3;g.beginPath();let on=false;
+    d.forEach((y,i)=>{if(!isFinite(y)||y<lo-(hi-lo)||y>hi+(hi-lo)){on=false;return}on?g.lineTo(i,py(y)):g.moveTo(i,py(y));on=true});g.stroke()});
+  return 'x from '+fmt(a)+' to '+fmt(b)+'\ny from '+fmt(lo)+' to '+fmt(hi);
+}
+const range=(a,b)=>{a=val(a);b=val(b);if(a>=b)throw'The start must be less than the end';return[a,b]};
+const T={
+'Graph functions':[[['f(x), separate several with ;','sin(x); x^2/10'],['From x','-10'],['To x','10']],(s,a,b)=>plot(s.split(';').filter(q=>q.trim()).map(compile),...range(a,b))],
+'Solve f(x) = 0':[[['f(x)','x^3-2x-5'],['From x','-10'],['To x','10']],(s,a,b)=>{
+  const f=safe(compile(s));[a,b]=range(a,b);const out=[],h=(b-a)/4000;
+  for(let i=0;i<=4000;i++){let l=a+i*h,r=l+h,fl=f(l);if(fl===0){out.push(l);continue}
+    if(i<4000&&fl*f(r)<0){for(let j=0;j<60;j++){const m=(l+r)/2;fl*f(m)<=0?r=m:(l=m,fl=f(m))}if(Math.abs(f(l))<1e-6)out.push(l)}}
+  return out.length?out.slice(0,20).map(x=>'x ≈ '+fmt(x)).join('\n'):'No sign-changing roots found. Roots that only touch zero can be missed; check the graph.'}],
+'Calculus':[[['f(x)','x^2'],['Lower limit a','0'],['Upper limit b','3'],['Differentiate at x','2']],(s,a,b,p)=>{
+  const f=compile(s);a=val(a);b=val(b);p=val(p);const n=2000,h=(b-a)/n;let S=f(a)+f(b);for(let i=1;i<n;i++)S+=(i%2?4:2)*f(a+i*h);
+  const d=1e-4*Math.max(1,Math.abs(p));
+  return'∫ from a to b ≈ '+fmt(S*h/3)+"\nf′(x) ≈ "+fmt((f(p+d)-f(p-d))/(2*d))+"\nf″(x) ≈ "+fmt((f(p+d)-2*f(p)+f(p-d))/(d*d))}],
+'Matrices and linear systems':[[['Matrix A (one row per line)','2 1\n1 3'],['Matrix B, or vector b as a column','3\n5']],(a,b)=>{
+  const A=mat(a),B=b.trim()?mat(b):null;let o='Transpose of A\n'+show2(A[0].map((_,j)=>A.map(r=>r[j])));
+  if(B&&A[0].length===B.length)o+='\n\nA × B\n'+show2(mul(A,B));
+  if(A.length===A[0].length){const{det,inv}=gauss(A);o+='\n\ndet A = '+fmt(det);
+    if(inv){o+='\n\nInverse of A\n'+show2(inv);if(B&&B.length===A.length)o+='\n\nSolution of AX = B\n'+show2(mul(inv,B))}else o+='\nA is singular (no inverse)'}
+  return o}],
+'Statistics and regression':[[['x values','1 2 3 4 5'],['y values (optional)','2 4 5 4 6']],(a,b)=>{
+  const x=nums(a),y=nums(b),n=x.length;if(n<2)throw'Enter at least two values';
+  const sum=v=>v.reduce((s,q)=>s+q,0),mx=sum(x)/n,s=[...x].sort((p,q)=>p-q),Sx=sum(x.map(v=>(v-mx)**2));
+  let o=['n = '+n,'sum = '+fmt(sum(x)),'mean = '+fmt(mx),'median = '+fmt((s[(n-1)>>1]+s[n>>1])/2),'min, max = '+fmt(s[0])+', '+fmt(s[n-1]),'sample SD = '+fmt(Math.sqrt(Sx/(n-1))),'population SD = '+fmt(Math.sqrt(Sx/n))].join('\n');
+  if(y.length){if(y.length!==n)throw'x and y need the same count';const my=sum(y)/n,Sy=sum(y.map(v=>(v-my)**2)),Sxy=sum(x.map((v,i)=>(v-mx)*(y[i]-my)));if(!Sx||!Sy)throw'x and y must each vary';const m=Sxy/Sx;o+='\n\ny = '+fmt(m)+'x + '+fmt(my-m*mx)+'\nr = '+fmt(Sxy/Math.sqrt(Sx*Sy))}
+  return o}],
+'Number theory and bases':[[['Whole number','360'],['Second number (for GCD and LCM)','84']],(a,b)=>{
+  let n=val(a),m=val(b);if(![n,m].every(v=>Number.isInteger(v)&&v>0&&v<=1e12))throw'Use whole numbers from 1 to 10¹²';
+  const f=[];let q=n;for(let d=2;d*d<=q;d++)while(q%d===0){f.push(d);q/=d}if(q>1)f.push(q);
+  let g=n,r=m;while(r)[g,r]=[r,g%r];
+  return'Prime factors: '+(f.join(' × ')||'none')+(f.length===1?' (prime)':'')+'\nGCD = '+g+'\nLCM = '+n/g*m+'\nBinary: '+n.toString(2)+'\nOctal: '+n.toString(8)+'\nHex: '+n.toString(16).toUpperCase()}],
+'Unit conversion':[[['Value','100']],s=>{const v=val(s);return[['km → mi',v/1.609344],['mi → km',v*1.609344],['m → ft',v/.3048],['ft → m',v*.3048],['kg → lb',v/.45359237],['lb → kg',v*.45359237],['°C → °F',v*1.8+32],['°F → °C',(v-32)/1.8],['°C → K',v+273.15],['J → cal',v/4.184],['atm → Pa',v*101325],['eV → J',v*1.602176634e-19]].map(([u,r])=>u+': '+fmt(r)).join('\n')}],
+'Physical constants':[[],()=>{[['Speed of light c (m/s)',299792458],['Planck h (J s)',6.62607015e-34],['Elementary charge (C)',1.602176634e-19],['Boltzmann k (J/K)',1.380649e-23],['Avogadro (1/mol)',6.02214076e23],['Gravitational G',6.6743e-11],['Standard gravity (m/s²)',9.80665],['Electron mass (kg)',9.1093837e-31],['Proton mass (kg)',1.67262192e-27],['Gas constant R',8.314462618]].forEach(([n,v])=>{const b=document.createElement('button');b.textContent=n+' = '+v;b.style.cssText='display:block;width:100%;margin-bottom:4px';b.onclick=()=>{if(done){t=[];done=false}String(v).replace('e+','E').replace('e','E').split('').forEach(c=>add(c==='-'?'−':c));scrollTo(0,0)};$('res').appendChild(b)});return null}]
+};
+function pick(){
+  $('fields').textContent='';$('res').textContent='';$('cv').hidden=true;
+  const name=$('tool').value;
+  T[name][0].forEach(([l,v])=>{const w=document.createElement('label'),i=document.createElement(name.startsWith('Matri')?'textarea':'input');w.textContent=l;i.value=v;if(i.rows)i.rows=3;w.appendChild(i);$('fields').appendChild(w)});
+  $('run').hidden=name==='Physical constants';if($('run').hidden)T[name][1]();
+}
+Object.keys(T).forEach(n=>$('tool').add(new Option(n)));
+$('tool').onchange=pick;
+$('run').onclick=()=>{$('cv').hidden=true;try{$('res').textContent=T[$('tool').value][1](...[...$('fields').querySelectorAll('input,textarea')].map(i=>i.value))}catch(e){$('res').textContent=typeof e==='string'?e:'Check your input'}};
+labels();draw();show();pick();
+</script>
+<script>if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));</script>
+</body>
+</html>
